@@ -36,7 +36,7 @@ async function localAccess(fn,write=false){
  return result;}); localQueue=task.catch(()=>{});return task;
 }
 function initialization(){
- const p=process.env.ADMIN_INITIAL_PASSWORD||(LOCAL?'alotucu123':''); const r=process.env.ADMIN_RECOVERY_PASSWORD||(LOCAL?'alotucu12345':'');
+ const p=process.env.ADMIN_INITIAL_PASSWORD||(LOCAL?'local-admin-cambiar-2026':''); const r=process.env.ADMIN_RECOVERY_PASSWORD||(LOCAL?'local-respaldo-cambiar-2026':'');
  if(p.length<8||r.length<8||p===r)fail('Configurá dos contraseñas iniciales distintas de al menos 8 caracteres.',503);
  return {id:1,catalog:structuredClone(seedCatalog),password_hash:hashPassword(p),recovery_hash:hashPassword(r),auth_version:randomUUID()};
 }

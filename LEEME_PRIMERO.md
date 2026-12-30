@@ -69,7 +69,7 @@ Se corrigió el error al abrir por primera vez el formulario de un producto (Can
 3. Desde la terminal de VS Code o PowerShell, ejecutá `.\alotucu.bat local` o `npm run dev`.
 4. Carta: http://localhost:5173/
 5. Panel: http://localhost:5173/?admin=1
-6. En la prueba local la contraseña inicial es `alotucu123` y la de respaldo `alotucu12345`. El panel permite cambiar ambas.
+6. En la prueba local se usan credenciales de desarrollo independientes de las de producción. Cambiá ambas desde el panel antes de usar el sistema.
 
 La prueba local utiliza un archivo privado `.local-data.json` para guardar cambios. No se comparte con otros dispositivos ni con el sistema publicado; no subas ese archivo a GitHub. No hace falta instalar dependencias. No uses el modo local como servidor público.
 
@@ -116,8 +116,8 @@ La aplicación crea automáticamente la carta inicial y las contraseñas cifrada
 | SUPABASE_URL | URL de tu proyecto Supabase |
 | SUPABASE_SERVICE_ROLE_KEY | Secret key sb_secret_... de Supabase (o service_role antigua) |
 | SESSION_SECRET | Texto aleatorio de al menos 32 caracteres |
-| ADMIN_INITIAL_PASSWORD | alotucu123 |
-| ADMIN_RECOVERY_PASSWORD | alotucu12345 |
+| ADMIN_INITIAL_PASSWORD | Elegí una contraseña inicial segura y exclusiva |
+| ADMIN_RECOVERY_PASSWORD | Elegí otra contraseña de respaldo, distinta y segura |
 
 Para generar SESSION_SECRET en la terminal, ejecutá `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Guardá el resultado directamente en el panel de Netlify.
 

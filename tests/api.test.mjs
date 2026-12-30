@@ -8,6 +8,7 @@ import {orderMessage,ownerTotalMessage,cashStatus,addStockIngredient} from '../p
 test('flujo completo, seguridad y persistencia',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'alotucu-test-'));
  process.env.ALOTUCU_LOCAL='1';process.env.ALOTUCU_TEST_FILE=join(dir,'data.json');
+ process.env.ADMIN_INITIAL_PASSWORD='test-admin-initial-2026';process.env.ADMIN_RECOVERY_PASSWORD='test-admin-recovery-2026';
  let {default:handler}=await import('../api/pedidos.js');
  const server=http.createServer((req,res)=>handler(req,res));
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -21,7 +22,7 @@ test('flujo completo, seguridad y persistencia',async()=>{
   assert.equal((await call('order',{...order,items:[{...order.items[0],removed:['Lechuga']}]})).status,409);
   assert.equal((await call('order',{...order,items:[{...order.items[0],removedSauces:['Ketchup']}]})).status,409);
   let r=await call('order',order);assert.equal(r.status,201);assert.equal(r.data.order_number,1);assert.match(orderMessage(r.data),/A LO TUCU \| Pedido 1/);assert.equal(r.data.data.subtotal,11000);assert.equal(r.data.data.shipping,null);assert.deepEqual(r.data.data.items[0].removed,['Verduras']);assert.deepEqual(r.data.data.items[0].removedSauces,['Mayonesa']);const id=r.data.id;
-  assert.equal((await call('login',{password:'wrong'})).status,401);assert.equal((await call('login',{password:'alotucu123'})).status,200);assert.equal((await call('session',undefined,true)).data.authenticated,true);
+  assert.equal((await call('login',{password:'wrong'})).status,401);assert.equal((await call('login',{password:'test-admin-initial-2026'})).status,200);assert.equal((await call('session',undefined,true)).data.authenticated,true);
   assert.equal((await call('orders',undefined,true)).data.length,1);assert.equal((await call('order-update',{id,paid:true},true)).status,400);
   r=await call('order-update',{id,shipping:1000},true);assert.equal(r.data.data.subtotal+r.data.data.shipping,12000);
   r=await call('order-update',{id,paid:true},true);assert.equal(r.data.data.paid,true);
@@ -59,9 +60,9 @@ test('flujo completo, seguridad y persistencia',async()=>{
   const restored=await call('restore-catalog',{confirm:true},true);
   assert.equal(restored.data.products.find(p=>p.name==='Molida común').variants[0].price,6000);
   assert.equal((await call('orders',undefined,true)).data.length,2);
-  assert.equal((await call('password',{currentPassword:'alotucu123',newPassword:'testing1234'},true)).status,200);
-  assert.equal((await call('login',{password:'alotucu123'})).status,401);
-  assert.equal((await call('recover',{password:'alotucu12345',newPassword:'newtest1234'})).status,200);
+  assert.equal((await call('password',{currentPassword:'test-admin-initial-2026',newPassword:'testing1234'},true)).status,200);
+  assert.equal((await call('login',{password:'test-admin-initial-2026'})).status,401);
+  assert.equal((await call('recover',{password:'test-admin-recovery-2026',newPassword:'newtest1234'})).status,200);
   assert.equal((await call('login',{password:'newtest1234'})).status,200);
   assert.equal((await call('order-delete',{id},true)).status,200);
   assert.equal((await call('orders',undefined,true)).data.length,1);
