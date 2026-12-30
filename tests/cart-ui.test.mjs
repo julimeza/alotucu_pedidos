@@ -8,13 +8,13 @@ import {makeOrder} from '../api/pedidos.js';
 
 // Lightweight DOM fixture: exercises the actual customer handlers without
 // requiring a Chromium installation or sending any message to WhatsApp.
-function harness(source){
+function harness(source,initialCatalog=seedCatalog){
  const handlers={},storage=new Map();let form=null,editorCount=0,totalButton={textContent:''};
  const nodes={app:{},cart:{},'mobile-cart':{},toast:{textContent:'',classList:{add(){},remove(){}}}};
  const modal={open:false,dataset:{},addEventListener(){},showModal(){this.open=true;},close(){this.open=false;}};
  function attr(html,k){return html.match(new RegExp('(?:^|\\s)'+k+'="([^"]*)"'))?.[1]||'';}
  function parse(html){
-   const inputs=[...html.matchAll(/<input\b[^>]*>/g)].map(([tag])=>({name:attr(tag,'name'),value:attr(tag,'value'),type:attr(tag,'type')||'text',checked:/\bchecked\b/.test(tag)}));
+   const inputs=[...html.matchAll(/<input\b[^>]*>/g)].map(([tag])=>({name:attr(tag,'name'),value:attr(tag,'value'),type:attr(tag,'type')||'text',checked:/\bchecked\b/.test(tag),disabled:/\bdisabled\b/.test(tag)}));
    for(const m of html.matchAll(/<textarea\b([^>]*)>([\s\S]*?)<\/textarea>/g))inputs.push({name:attr(m[1],'name'),value:m[2],type:'textarea'});
    return inputs;
  }
@@ -40,7 +40,7 @@ function harness(source){
  nodes.modal=modal;
  const document={querySelector(s){if(s==='#product-form'||s==='#checkout-form')return form?.id===s.slice(1)?form:null;if(s==='#add-product')return totalButton;return nodes[s.slice(1)]||null;},addEventListener(type,fn){handlers[type]=fn;}};
  class MockFormData{
-   constructor(f){this.data=f.controls.filter(x=>x.name&&(!['radio','checkbox'].includes(x.type)||x.checked)).map(x=>[x.name,x.value]);}
+   constructor(f){this.data=f.controls.filter(x=>!x.disabled&&x.name&&(!['radio','checkbox'].includes(x.type)||x.checked)).map(x=>[x.name,x.value]);}
    get(k){return this.data.find(x=>x[0]===k)?.[1]??null;}
    getAll(k){return this.data.filter(x=>x[0]===k).map(x=>x[1]);}
    has(k){return this.data.some(x=>x[0]===k);}
@@ -49,10 +49,10 @@ function harness(source){
  const sandbox={...format,document,window:{addEventListener(){}},navigator:{},location:{search:'',origin:'http://localhost:5173',protocol:'http:',hostname:'localhost'},
   FormData:MockFormData,URLSearchParams,crypto:globalThis.crypto,console,setInterval(){},setTimeout(){},clearTimeout(){},
   localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},
-  fetch:async(url,opts)=>{assert.match(url,/action=order/);const data=makeOrder(JSON.parse(opts.body),seedCatalog);return {ok:true,json:async()=>({id:'test-order-1234',data})};}
+  fetch:async(url,opts)=>{assert.match(url,/action=order/);const data=makeOrder(JSON.parse(opts.body),initialCatalog);return {ok:true,json:async()=>({id:'test-order-1234',data})};}
  };
  const js=source.replace(/^import[^\n]*\n/,'').replace(/\binit\(\);\s*$/,'');
- runInNewContext(js+'\n catalog=__seed;',Object.assign(sandbox,{__seed:structuredClone(seedCatalog)}));
+ runInNewContext(js+'\n catalog=__seed;',Object.assign(sandbox,{__seed:structuredClone(initialCatalog)}));
  return {nodes,modal,storage,get form(){return form;},get totalButton(){return totalButton;},click:async(action,id='',delta='')=>handlers.click({target:{closest:()=>({dataset:{action,id,delta}})}}),submit:async()=>handlers.submit({target:form,preventDefault(){}})};
 }
 
@@ -103,4 +103,41 @@ test('dos hamburguesas distintas llegan al carrito y generan WhatsApp',async()=>
  assert.match(message,/2 x Americana doble/);assert.match(message,/Unidad 1/);assert.match(message,/Unidad 2/);
  assert.match(message,/Unidad 1: Sin mayonesa/);assert.match(message,/Unidad 2: Sin barbacoa/);
  assert.match(message,/TOTAL: \$21.000/);
+});
+
+test('faltan cheddar y mayonesa: se puede elegir Americana, se quitan por unidad y el mensaje los identifica',async()=>{
+ const source=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
+ const c=structuredClone(seedCatalog);c.blockedIngredients=['Cheddar','Mayonesa','Molida'];
+ const h=harness(source,c);
+ const p=c.products.find(p=>p.name==='Americana doble');
+ await h.click('product',p.id);
+ assert.match(h.modal.innerHTML,/Se prepara sin cheddar, sin mayonesa/);
+ assert.match(h.modal.innerHTML,/name="removed-0" value="Cheddar" checked disabled/);
+ assert.match(h.modal.innerHTML,/name="removed-sauce-0" value="Mayonesa" checked disabled/);
+ assert.match(h.modal.innerHTML,/name="extra-0" value="cheddar" disabled/);
+ await h.click('product-qty','','1');
+ h.form.querySelector('[name="removed-1"][value="Huevo"]').checked=true;
+ await h.submit();
+ const cart=JSON.parse(h.storage.get('alotucu-cart-v2'));
+ assert.equal(cart.length,2);
+ assert.deepEqual(cart[0].removed,['Cheddar']);
+ assert.deepEqual(cart[1].removed,['Huevo','Cheddar']);
+ assert.deepEqual(cart[0].removedSauces,['Mayonesa']);
+ assert.deepEqual(cart[1].removedSauces,['Mayonesa']);
+ assert.deepEqual(cart[0].stockOmissions,['Cheddar','Mayonesa']);
+ assert.deepEqual(cart[0].extraIds,[]);
+ assert.equal(cart[0].expectedUnit,10000);
+ assert.match(h.nodes.cart.innerHTML,/Sin cheddar \(agotado\)/i);
+ await h.click('checkout');
+ h.form.elements.name.value='Cliente de prueba';
+ h.form.elements.phone.value='3811234567';
+ h.form.querySelector('[name="delivery"][value="pickup"]').checked=true;
+ await h.submit();
+ assert.equal(h.modal.dataset.kind,'success');
+ const href=h.modal.innerHTML.match(/href="(https:\/\/wa\.me\/[^"]+)"/)?.[1];
+ assert.match(new URL(href).searchParams.get('text'),/sin cheddar \(agotado\), sin mayonesa \(agotado\)/i);
+ await h.click('close');
+ await h.click('product',c.products.find(p=>p.name==='Molida común').id);
+ assert.equal(h.modal.open,false);
+ assert.match(h.nodes.toast.textContent,/Producto no disponible/);
 });

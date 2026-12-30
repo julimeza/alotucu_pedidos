@@ -4,7 +4,7 @@ import http from 'node:http';
 import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {orderMessage,ownerTotalMessage,cashStatus} from '../public/order-format.js';
+import {orderMessage,ownerTotalMessage,cashStatus,addStockIngredient} from '../public/order-format.js';
 test('flujo completo, seguridad y persistencia',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'alotucu-test-'));
  process.env.ALOTUCU_LOCAL='1';process.env.ALOTUCU_TEST_FILE=join(dir,'data.json');
@@ -25,6 +25,16 @@ test('flujo completo, seguridad y persistencia',async()=>{
   assert.equal((await call('orders',undefined,true)).data.length,1);assert.equal((await call('order-update',{id,paid:true},true)).status,400);
   r=await call('order-update',{id,shipping:1000},true);assert.equal(r.data.data.subtotal+r.data.data.shipping,12000);
   r=await call('order-update',{id,paid:true},true);assert.equal(r.data.data.paid,true);
+  // El alta de ingredientes usa la misma API administrativa: sin sesión no se guarda,
+  // y las variantes previas se unifican sin tocar los pedidos existentes.
+  const withNew=addStockIngredient(c,{name:'Ajo',unavailable:true});
+  withNew.blockedIngredients.push('Huevo frito','Huevos','Tomates');
+  assert.equal((await call('catalog',{catalog:withNew})).status,401);
+  const savedStock=await call('catalog',{catalog:withNew},true);
+  assert.equal(savedStock.status,200);
+  assert.deepEqual(savedStock.data.blockedIngredients,['Ajo','Huevo','Tomate']);
+  assert.deepEqual((await call('catalog')).data.stockIngredients,['Ajo']);
+  assert.equal((await call('orders',undefined,true)).data.length,1);
   c.blockedIngredients=['Molida'];assert.equal((await call('catalog',{catalog:c},true)).status,200);
   const molida=c.products.find(p=>p.name==='Molida común');
   assert.equal((await call('order',{...order,items:[{productId:molida.id,variantId:molida.variants[0].id,qty:1,expectedUnit:6000,extraIds:[]}]})).status,409);

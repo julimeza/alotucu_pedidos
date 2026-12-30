@@ -1,5 +1,62 @@
 // Formato compartido por el carrito, los pedidos del local y WhatsApp.
 export const money=n=>'$'+Number(n).toLocaleString('es-AR',{maximumFractionDigits:0});
+// Disponibilidad compartida entre el navegador y el servidor. Los catálogos
+// existentes conservan precios y productos; solo se infieren los indispensables.
+const stockNorm=v=>String(v??'').trim().replace(/\s+/g,' ').normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase();
+// Variantes inequívocas del mismo insumo. No agrupar quesos ni carnes diferentes.
+const stockAliases=new Map(Object.entries({
+ 'tomate':'Tomate','tomates':'Tomate',
+ 'huevo':'Huevo','huevos':'Huevo','huevo frito':'Huevo','huevos fritos':'Huevo',
+ 'papa':'Papas','papas':'Papas','papa frita':'Papas','papas fritas':'Papas',
+ 'aderezo':'Aderezos','aderezos':'Aderezos'
+}));
+export const stockName=v=>stockAliases.get(stockNorm(v))||String(v??'').trim().replace(/\s+/g,' ');
+export const stockKey=v=>stockNorm(stockName(v));
+export function uniqueStockNames(names){
+ const unique=new Map();
+ for(const n of names||[]){const name=stockName(n);if(name&&!unique.has(stockKey(name)))unique.set(stockKey(name),name);}
+ return [...unique.values()];
+}
+export function catalogStockNames(c){
+ return uniqueStockNames([...(c.stockIngredients||[]),...c.products.flatMap(p=>[...p.ingredients,...stockSauces(p)]),...c.extras.map(e=>e.name),...c.blockedIngredients]);
+}
+export const ingredientBlocked=(c,name)=>(c.blockedIngredients||[]).some(b=>stockKey(b)===stockKey(name));
+export function toggleStockIngredient(c,name){
+ const key=stockKey(name);
+ if(!key||!catalogStockNames(c).some(n=>stockKey(n)===key))throw Error('El ingrediente no existe.');
+ const blocked=ingredientBlocked(c,name);
+ return {...c,blockedIngredients:uniqueStockNames(blocked?c.blockedIngredients.filter(b=>stockKey(b)!==key):[...c.blockedIngredients,stockName(name)])};
+}
+export function addStockIngredient(c,{name,productIds=[],unavailable=false}){
+ name=stockName(name);
+ if(!name||name.length>80||!/[\p{L}\p{N}]/u.test(name)||/[,;\r\n]/.test(name))throw Error('Ingresá un nombre de ingrediente válido (uno por vez).');
+ if(catalogStockNames(c).some(n=>stockKey(n)===stockKey(name)))throw Error('Ese ingrediente ya existe en Disponibilidad.');
+ if((c.stockIngredients||[]).length>=1000)throw Error('Alcanzaste el límite de ingredientes.');
+ if(c.products.some(p=>productIds.includes(p.id)&&p.ingredients.length>=50))throw Error('Una de las comidas seleccionadas ya tiene 50 ingredientes.');
+ const products=c.products.map(p=>productIds.includes(p.id)?{...p,ingredients:[...p.ingredients,name]}:p);
+ return {...c,products,stockIngredients:uniqueStockNames([...(c.stockIngredients||[]),name]),blockedIngredients:uniqueStockNames([...c.blockedIngredients,...(unavailable?[name]:[])])};
+}
+export function stockSauces(p){
+ if(Array.isArray(p.sauceOptions))return p.sauceOptions;
+ return [...new Set([...(p.aderezos&&p.ingredients.some(x=>stockNorm(x)==='aderezo')?['Mayonesa','Savora']:[]),...p.ingredients.filter(x=>['mayonesa','barbacoa'].includes(stockNorm(x)))])];
+}
+export function indispensableIngredients(p){
+ const ingredients=p.ingredients||[];
+ if(Array.isArray(p.essentialIngredients))return ingredients.filter(i=>p.essentialIngredients.some(x=>stockKey(x)===stockKey(i)));
+ const category=stockNorm(p.category);
+ let defaults=[];
+ if(['sanguches','hamburguesas','mexicanos'].includes(category))defaults=['milanesa de nalga','molida','lomo','suprema','medallon de carne'];
+ else if(category==='papas fritas')defaults=['papas'];
+ else if(category==='sanguchitos de miga')defaults=['jamon','ternera'];
+ return ingredients.filter(i=>defaults.includes(stockKey(i)));
+}
+export function productStock(p,c){
+ const essentials=indispensableIngredients(p),sauces=stockSauces(p);
+ const missingEssential=essentials.filter(x=>ingredientBlocked(c,x));
+ const missingIngredients=(p.ingredients||[]).filter(x=>!essentials.includes(x)&&!sauces.some(y=>stockNorm(y)===stockNorm(x))&&stockNorm(x)!=='aderezo'&&ingredientBlocked(c,x));
+ const missingSauces=sauces.filter(x=>ingredientBlocked(c,x)||ingredientBlocked(c,'Aderezo')||ingredientBlocked(c,'Aderezos'));
+ return {available:p.available!==false&&!missingEssential.length,missingEssential,missingIngredients,missingSauces,omissions:[...new Set([...missingIngredients,...missingSauces])]};
+}
 // Escapes Unicode completos, incluidos los caracteres fuera del plano básico.
 const emoji={
  food:'\u{1F354}', receipt:'\u{1F9FE}', scooter:'\u{1F6F5}', pin:'\u{1F4CD}',
@@ -17,11 +74,13 @@ const plain=v=>String(v??'').replace(/[\r\n\t]+/g,' ').replace(/[*_~`]/g,'').tri
 export function productLabel(i){return i.category==='Pizzas'&&!/^pizza\s/i.test(i.name)?'Pizza '+i.name:i.name;}
 export function customization(i,{includeDefault=false}={}){
  const lines=[];
- if(i.removed?.length)lines.push(['Quitar ingredientes',i.removed.join(', ')]);
+ const mark=name=>name+((i.stockOmissions||[]).includes(name)?' (agotado)':'');
+ if(i.removed?.length)lines.push(['Ingredientes',i.removed.map(n=>'Sin '+mark(n).toLocaleLowerCase('es-AR')).join(', ')]);
  if(i.removeAllSauces)lines.push(['Aderezos','Sin aderezos']);
- else if(i.removedSauces?.length)lines.push(['Quitar aderezos',i.removedSauces.join(', ')]);
+ else if(i.removedSauces?.length)lines.push(['Aderezos',i.removedSauces.map(n=>'Sin '+mark(n).toLocaleLowerCase('es-AR')).join(', ')]);
  // Pedidos de la primera versión se muestran tal cual los recibió el local.
  else if(!('removedSauces' in i)&&i.sauces?.length)lines.push(['Aderezos (selección anterior)',i.sauces.join(', ')]);
+ if(i.removeAllSauces&&i.stockOmissions?.length)lines.push(['Sin stock',i.stockOmissions.join(', ')]);
  if(i.spicy)lines.push(['Ají',i.spicy==='con'?'Con ají':'Sin ají']);
  if(i.extras?.length)lines.push(['Agregados',i.extras.map(e=>e.name+' (+'+money(e.price)+')').join(', ')]);
  if(i.note)lines.push(['Cómo prepararlo',i.note]);
@@ -43,8 +102,9 @@ const normal=v=>plain(v).normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerC
 function compactPreparation(i){
  const removed=[...new Set([...(i.removed||[]),...(i.removeAllSauces?['Aderezos']:(i.removedSauces||[]))])];
  const parts=[];
- const removalText=removed.map((n,index)=>(index===0?'Sin ':'sin ')+plain(n).toLocaleLowerCase('es-AR')).join(', ');
+ const removalText=removed.map((n,index)=>(index===0?'Sin ':'sin ')+plain(n).toLocaleLowerCase('es-AR')+((i.stockOmissions||[]).includes(n)?' (agotado)':'')).join(', ');
  if(removalText)parts.push(removalText);
+ if(i.removeAllSauces){const omitted=(i.stockOmissions||[]).filter(n=>!removed.includes(n));if(omitted.length)parts.push('Sin stock: '+omitted.map(plain).join(', '));}
  if(!('removedSauces' in i)&&i.sauces?.length&&!i.removeAllSauces)parts.push('Aderezos: '+i.sauces.map(plain).join(', '));
  const aji=i.spicy?(i.spicy==='con'?'Con ají':'Sin ají'):'';
  if(aji)parts.push(aji);

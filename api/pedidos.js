@@ -2,7 +2,7 @@ import { randomBytes, randomUUID, createHmac, createHash, scryptSync, timingSafe
 import { readFile, writeFile, rename } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { seedCatalog } from '../server/catalog.mjs';
-import { parseCash, money } from '../public/order-format.js';
+import { parseCash, money, indispensableIngredients, productStock, ingredientBlocked, uniqueStockNames } from '../public/order-format.js';
 const LOCAL=process.env.ALOTUCU_LOCAL==='1'&&!process.env.VERCEL&&!process.env.NETLIFY;
 const localPath=LOCAL&&process.env.ALOTUCU_TEST_FILE?process.env.ALOTUCU_TEST_FILE:fileURLToPath(new URL('../.local-data.json',import.meta.url));
 const secret=()=>process.env.SESSION_SECRET|| (LOCAL?'local-testing-secret-not-for-production':'');
@@ -90,10 +90,10 @@ function validateCatalog(c){
  if(!c||!Array.isArray(c.products)||!Array.isArray(c.extras)||!Array.isArray(c.blockedIngredients)||c.products.length>500||c.extras.length>100)fail('Catálogo inválido.');
  const settings=c.settings||{};const ids=new Set(),exids=new Set();
  const extras=c.extras.map(e=>{const id=cleanId(e.id),name=text(e.name,80);if(!id||!name||exids.has(id)||!integer(e.price))fail('Revisá los agregados.');exids.add(id);return{id,name,price:e.price,available:e.available!==false};});
- const products=c.products.map(p=>{let id=cleanId(p.id),name=text(p.name,100),category=text(p.category,60);if(!id||!name||!category||ids.has(id)||!Array.isArray(p.variants)||!p.variants.length||p.variants.length>20||!Array.isArray(p.ingredients)||!Array.isArray(p.extraIds))fail('Revisá los productos y sus precios.');ids.add(id);const vs=new Set();const variants=p.variants.map(v=>{const id=cleanId(v.id),name=text(v.name,60);if(!id||!name||vs.has(id)||!integer(v.price,1))fail('Cada presentación debe tener nombre y precio positivo.');vs.add(id);return{id,name,price:v.price};});return{id,name,category,desc:text(p.desc,500),ingredients:[...new Set(p.ingredients.map(v=>text(v,80)).filter(Boolean))].slice(0,50),variants,extraIds:[...new Set(p.extraIds.filter(v=>exids.has(v)))],available:p.available!==false,spicy:!!p.spicy,sauceOptions:[...new Set(sauceOptions(p).map(v=>text(v,80)).filter(Boolean))].slice(0,25),aderezos:sauceOptions(p).length>0};});
- return {revision:c.revision===2?2:1,products,extras,blockedIngredients:[...new Set(c.blockedIngredients.map(v=>text(v,80)).filter(Boolean))].slice(0,200),settings:{name:text(settings.name,80)||'A Lo Tucu',phone:'5493815308444',address:text(settings.address,180)||'Diagonal Luis Agote 495',hours:text(settings.hours,80)||'21:00 a 00:30',accepting:settings.accepting!==false}};
+ const products=c.products.map(p=>{let id=cleanId(p.id),name=text(p.name,100),category=text(p.category,60);if(!id||!name||!category||ids.has(id)||!Array.isArray(p.variants)||!p.variants.length||p.variants.length>20||!Array.isArray(p.ingredients)||!Array.isArray(p.extraIds))fail('Revisá los productos y sus precios.');ids.add(id);const vs=new Set();const variants=p.variants.map(v=>{const id=cleanId(v.id),name=text(v.name,60);if(!id||!name||vs.has(id)||!integer(v.price,1))fail('Cada presentación debe tener nombre y precio positivo.');vs.add(id);return{id,name,price:v.price};});return{id,name,category,desc:text(p.desc,500),ingredients:[...new Set(p.ingredients.map(v=>text(v,80)).filter(Boolean))].slice(0,50),essentialIngredients:indispensableIngredients(p).map(v=>text(v,80)).filter(Boolean).slice(0,50),variants,extraIds:[...new Set(p.extraIds.filter(v=>exids.has(v)))],available:p.available!==false,spicy:!!p.spicy,sauceOptions:[...new Set(sauceOptions(p).map(v=>text(v,80)).filter(Boolean))].slice(0,25),aderezos:sauceOptions(p).length>0};});
+ return {revision:c.revision===2?2:1,products,extras,blockedIngredients:uniqueStockNames(c.blockedIngredients.map(v=>text(v,80)).filter(Boolean)).slice(0,1000),stockIngredients:uniqueStockNames((Array.isArray(c.stockIngredients)?c.stockIngredients:[]).map(v=>text(v,80)).filter(Boolean)).slice(0,1000),settings:{name:text(settings.name,80)||'A Lo Tucu',phone:'5493815308444',address:text(settings.address,180)||'Diagonal Luis Agote 495',hours:text(settings.hours,80)||'21:00 a 00:30',accepting:settings.accepting!==false}};
 }
-function available(p,c){return p.available&&!p.ingredients.some(i=>c.blockedIngredients.some(b=>norm(i)===norm(b)));}
+function available(p,c){return productStock(p,c).available;}
 function mobile(v){let s=text(v,35).replace(/\D/g,''); if(s.length===10)s='549'+s;else if(s.length===12&&s.startsWith('54'))s='549'+s.slice(2);if(!/^549\d{10}$/.test(s))fail('Ingresá tu celular argentino con código de área (10 dígitos, sin 0 ni 15).');return s;}
 function validatedCash(v,minimum){
  if(v===undefined||v===null||(typeof v==='string'&&!v.trim()))return '';
@@ -123,13 +123,15 @@ function makeOrder(b,c){
    if(requestedSauces.some(x=>!allowedSauces.includes(x))||(i.removeAllSauces===true&&!allowedSauces.length))fail('Cambió una opción de aderezo. Volvé a personalizar el producto.',409);
    const removeAllSauces=i.removeAllSauces===true&&allowedSauces.length>0;
    const removedSauces=removeAllSauces?[]:requestedSauces;
+   const stock=productStock(p,c);
+   if(stock.missingIngredients.some(x=>!removed.includes(x))||(!removeAllSauces&&stock.missingSauces.some(x=>!removedSauces.includes(x))))fail('Ahora '+p.name+' se prepara sin '+stock.omissions.join(', ')+'. Editá el producto en tu carrito para confirmar.',409);
    const extraIds=Array.isArray(i.extraIds)?[...new Set(i.extraIds)]:[];
-   const extras=extraIds.map(id=>{const e=c.extras.find(e=>e.id===id&&e.available&&p.extraIds.includes(id)&&!c.blockedIngredients.some(b=>norm(b)===norm(e.name)));if(!e)fail('Un agregado ya no está disponible.',409);return {name:e.name,price:e.price};});
+   const extras=extraIds.map(id=>{const e=c.extras.find(e=>e.id===id&&e.available&&p.extraIds.includes(id)&&!ingredientBlocked(c,e.name));if(!e)fail('Un agregado ya no está disponible.',409);return {name:e.name,price:e.price};});
    const unitPrice=v.price+extras.reduce((s,e)=>s+e.price,0);
    // Never silently accept a change in published price.
    if(i.expectedUnit!==unitPrice)fail('Cambió el precio de un producto. Volvé a agregarlo al carrito.',409);
    subtotal+=unitPrice*i.qty;
-   return {name:p.name,category:p.category,variant:v.name,qty:i.qty,unitPrice,removed,extras,spicy:p.spicy&&has(['con','sin'],i.spicy)?i.spicy:'',removedSauces,removeAllSauces,note:text(i.note,200)};
+   return {name:p.name,category:p.category,variant:v.name,qty:i.qty,unitPrice,removed,stockOmissions:stock.omissions,extras,spicy:p.spicy&&has(['con','sin'],i.spicy)?i.spicy:'',removedSauces,removeAllSauces,note:text(i.note,200)};
  });
  const cash=payment==='cash'?validatedCash(b.cash,subtotal):'';
  return {name,phone,delivery,payment,address,district,reference,cash,notes:text(b.notes,200),items,subtotal,shipping:delivery==='pickup'?0:null,paid:false,completed:false};

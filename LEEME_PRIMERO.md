@@ -1,6 +1,22 @@
-# A Lo Tucu Delivery — versión 2.0.9, lista para publicar
+# A Lo Tucu Delivery — versión 2.1.1, lista para publicar
 
 Aplicación web responsive (celular, tablet y PC), con PWA instalable opcionalmente para el dueño. **No necesita WhatsApp Business, ni aplicaciones para los clientes, ni cuenta para comprar.** No incluye gastos, caja, estadísticas ni módulos financieros.
+
+## Novedad 2.1.1: ingredientes sin duplicados y alta desde Disponibilidad
+
+- Un único control de stock agrupa Tomate/Tomates, Huevo/Huevos/Huevo frito/Huevos fritos y Papas/Papas fritas. Agotar o reactivar el control afecta a todos los platos que usan cualquiera de esos nombres. Se mantiene el texto de cada receta y su precio. Los quesos distintos, las carnes distintas y Salsa/Salsita se mantienen separados porque pueden ser insumos distintos.
+- Desde Disponibilidad → + Ingrediente, escribí el nombre y, si corresponde, marcalo como agotado. En Asociar a comidas se pueden seleccionar los platos en que se usa. Queda como opcional; si es indispensable, marcalo desde Productos → Editar. Si no seleccionás platos, el ingrediente permanece guardado para usarlo después. No se admite agregar dos veces el mismo ingrediente ni una variante equivalente.
+- **Para actualizar la instalación actual:** descomprimí el ZIP y copiá los archivos dentro de la carpeta/repo existente. Subí los archivos (no el ZIP) con Commit changes a la rama main de GitHub. Esperá Published en Netlify → Deploys y abrí la aplicación. No se necesita ejecutar SQL ni cambiar configuraciones de Supabase o Netlify: las nuevas opciones se guardan dentro del catálogo JSON existente. No uses Restaurar carta original, porque perderías los cambios personalizados.
+- El flujo de pedidos por WhatsApp se mantiene sin modificaciones. El aviso “Powered by Netlify” depende del plan y de la configuración de Netlify; desactivá la opción en Project configuration → General si figura habilitada.
+
+## Novedad 2.1.0: disponibilidad de ingredientes sin bloquear los platos
+
+- En Disponibilidad, marcar Cheddar, Bacon, Huevo, Verduras, Mayonesa, etc. como agotados no agota los productos en los que son opcionales. La carta y el formulario avisan que se preparan sin ellos, y el pedido de WhatsApp los indica como agotados. Los agregados agotados se muestran desactivados.
+- Si falta un ingrediente indispensable, como Molida en los sanguches de molida, el plato no se puede pedir. Desde Productos → Editar → Ingredientes indispensables, el dueño elige cuáles bloquean cada plato. El sistema reconoce de forma predeterminada la carne principal de sanguches, hamburguesas y mexicanos, las papas de las porciones y el fiambre/carne principal de los triples de miga. Las demás recetas son configurables; las pizzas no tienen ningún ingrediente indispensable por defecto.
+- Si el stock cambia mientras un cliente está preparando el pedido, el servidor verifica los ingredientes antes de guardarlo y solicita editar el carrito si hay un cambio sin confirmar. Los precios permanecen iguales.
+- Para los platos sin listado original de ingredientes (milanesa napo, matambre), marcá el producto agotado directamente o incorporá los ingredientes reales y marcá los indispensables.
+- **Actualización de un sistema instalado:** copiá los archivos de esta versión en el repositorio GitHub existente y publicá los cambios en la rama main. Netlify volverá a desplegar el proyecto. No crees otro proyecto, no ejecutes SQL, no restaures la carta ni cambies variables de entorno. Se conservan los precios y catálogo existentes, los pedidos, las contraseñas y el mismo enlace. En la aplicación instalada, cerrá y abrí de nuevo con internet para actualizar.
+- El cartel “Powered by Netlify” se controla en Project configuration → General → Powered by Netlify badge. Si la opción no está habilitada en el plan gratuito, el visitante puede ocultarlo solamente en su navegador desde el cartel, con “Hide this badge”.
 
 ## Novedad 2.0.9: publicación gratuita con Netlify y Supabase
 

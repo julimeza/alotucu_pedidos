@@ -1,4 +1,4 @@
-const CACHE='alotucu-shell-v2.0.9';
+const CACHE='alotucu-shell-v2.1.1';
 const FILES=['/','/style.css','/app.js','/order-format.js','/assets/fonts/BarlowCondensed_700Bold.ttf','/assets/fonts/DMSans_400Regular.ttf','/assets/fonts/DMSans_700Bold.ttf','/assets/logo-hd.png','/assets/icon-192.png','/assets/icon-512.png','/manifest.webmanifest'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('alotucu-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
